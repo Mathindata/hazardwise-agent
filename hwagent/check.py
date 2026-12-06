@@ -90,38 +90,76 @@ def decimals(text_number: str) -> int:
     return len(text_number.split(".")[1]) if "." in text_number else 0
 
 
-# ---------------------------------------------------------------- YOUR PART (Matin)
+# ---------------------------------------------------------------- the check
+
+
+# Number as written: digits with optional thousands commas and decimals ("13,000", "6.36").
+_N = r"\d[\d,]*(?:\.\d+)?"
+# Two numbers with % after the second: "0.1%-5.6%", "0.1-5.6%", "0.1 to 5.6%", "between 0% and 25%".
+_RANGE = re.compile(rf"(?:between\s+)?({_N})\s*%?\s*(?:-|\u2013|\u2014|to|and)\s*({_N})\s*%", re.I)
+_PCT = re.compile(rf"({_N})\s*%")
+# "once every 49 years", "1 in 13,000 years", "a 1-in-10-year flood".
+_RP = re.compile(rf"(?:once every|(?:1|one)[ -]in[ -])\s*(?:about\s+)?({_N})[ -]*years?", re.I)
+# The word "grade" in any case, optional "is"/"of"/":", then ONE CAPITAL letter A-D as a whole word.
+_GRADE = re.compile(r"\b(?i:grade)(?:\s+(?i:of|is)\s+|\s*:\s*|\s+)([A-D])\b")
+
+
+def _num(text: str) -> float:
+    return float(text.replace(",", ""))
 
 
 def extract_claims(answer: str) -> list[Claim]:
     """Find every percent, return period and grade in the answer text.
 
-    Tips:
-      * Ranges: in "0.1-5.6%" the first number has no % sign but is still a percent.
-        Handle "-", the en dash, and "to"/"and" between the two numbers.
-      * Return periods may contain thousands separators: "13,000" -> 13000.0
-      * Grades: one capital letter A-D after the word "grade" (any case), optionally with
-        "is", "of" or ":" between: "grade C", "Grade: B", "grade is C", "grade of D".
-        A lowercase letter is not a grade ("the grade is a rough guide").
-      * Keep Claim.text as the matched piece of text; it is used in error messages.
+    Ranges are found first and their spans remembered, so the "5.6%" inside "0.1-5.6%" is not
+    counted a second time as a single percent.
     """
-    raise NotImplementedError("extract_claims: see docs/agent_outline.md, part B")
+    claims, taken = [], []
+    for m in _RANGE.finditer(answer):
+        taken.append(m.span())
+        claims.append(Claim("percent", _num(m.group(1)), m.group(1) + "%"))
+        claims.append(Claim("percent", _num(m.group(2)), m.group(2) + "%"))
+    for m in _PCT.finditer(answer):
+        if any(a <= m.start() < b for a, b in taken):
+            continue
+        claims.append(Claim("percent", _num(m.group(1)), m.group(0)))
+    for m in _RP.finditer(answer):
+        claims.append(Claim("return_period", _num(m.group(1)), m.group(0)))
+    for m in _GRADE.finditer(answer):
+        claims.append(Claim("grade", m.group(1), m.group(0)))
+    return claims
 
 
 def matches(claim_value: float, tool_value: float, claim_decimals: int, rel_tol: float) -> bool:
     """True if a quoted number is an honest rounding of a tool number.
 
-    Rule: round(tool_value, claim_decimals) == claim_value, or relative difference <= rel_tol.
-    Careful with tool_value == 0 (no relative difference possible).
+    1. rounding: round(tool, d) equals the claim (d = decimals the claim was written with);
+    2. closeness: relative difference at most rel_tol. Never for a tool value of 0.
     """
-    raise NotImplementedError("matches: see docs/agent_outline.md, part B")
+    if abs(round(tool_value, claim_decimals) - claim_value) < 1e-9:
+        return True
+    if tool_value == 0:
+        return False
+    return abs(claim_value - tool_value) / abs(tool_value) <= rel_tol
 
 
 def check_answer(answer: str, tool_outputs: list[dict], rel_tol: float = 0.05) -> CheckResult:
     """Check every claim in `answer` against `tool_outputs` (the dicts the tools returned).
 
-    Return CheckResult(ok, claims, unsupported, message). ok is True when nothing is
-    unsupported (an answer with no numbers at all is ok). message lists the unsupported
-    claims in a short sentence, or says all numbers were verified.
+    A percent is checked only against tool percents (so an invented "38%" cannot lean on a
+    "38 yr" record length), a return period against any tool number, a grade by membership.
     """
-    raise NotImplementedError("check_answer: see docs/agent_outline.md, part B")
+    vals = collect_tool_values(tool_outputs)
+    claims = extract_claims(answer)
+    bad = []
+    for c in claims:
+        if c.kind == "grade":
+            ok = c.value in vals["grades"]
+        else:
+            pool = vals["percents"] if c.kind == "percent" else vals["numbers"]
+            d = decimals(re.search(_N, c.text).group(0).replace(",", ""))
+            ok = any(matches(c.value, t, d, rel_tol) for t in pool)
+        if not ok:
+            bad.append(c.text)
+    msg = ("Unsupported numbers: " + ", ".join(bad)) if bad else "All numbers verified against tool results."
+    return CheckResult(ok=not bad, claims=[c.text for c in claims], unsupported=bad, message=msg)

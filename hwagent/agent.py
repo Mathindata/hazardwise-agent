@@ -16,7 +16,7 @@
 
    Too many tool rounds --> [give_up] --> END (final = FALLBACK_TEXT)
 
-Read docs/agent_outline.md, part A, before you start.
+Design notes and the reasons for each guard: docs/agent_outline.md.
 """
 from __future__ import annotations
 
@@ -73,62 +73,77 @@ def text_of(msg: AIMessage) -> str:
     return "".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
 
 
-# ---------------------------------------------------------------- YOUR PART (Matin)
+# ---------------------------------------------------------------- the loop
 
 
 def make_call_model(model) -> Callable[[AgentState], dict]:
-    """Return the [model] node: a function state -> update.
-
-    It calls model.invoke(state["messages"]) (the model already has the tools bound),
-    returns {"messages": [reply]}, and adds 1 to tool_rounds when the reply has tool_calls.
-    """
-    raise NotImplementedError("make_call_model: see docs/agent_outline.md, part A")
+    """The [model] node: call the model (tools already bound) on the conversation so far.
+    Counts a tool round whenever the reply asks for tools."""
+    def call_model(state: AgentState) -> dict:
+        reply = model.invoke(state["messages"])
+        update = {"messages": [reply]}
+        if reply.tool_calls:
+            update["tool_rounds"] = state.get("tool_rounds", 0) + 1
+        return update
+    return call_model
 
 
 def make_route_after_model(max_tool_rounds: int) -> Callable[[AgentState], str]:
-    """Return the router after [model]. It returns one of "tools", "check", "give_up".
-
-    - reply has tool_calls and tool_rounds <= max_tool_rounds  -> "tools"
-    - reply has tool_calls and tool_rounds  > max_tool_rounds  -> "give_up"
-    - reply has no tool_calls (it is a draft answer)           -> "check"
-    """
-    raise NotImplementedError("make_route_after_model: see docs/agent_outline.md, part A")
+    """After [model]: run the tools, give up after too many rounds, or check a draft answer."""
+    def route(state: AgentState) -> str:
+        msg = last_ai(state["messages"])
+        if msg.tool_calls:
+            return "tools" if state.get("tool_rounds", 0) <= max_tool_rounds else "give_up"
+        return "check"
+    return route
 
 
 def make_check_node(checker: Callable[[str, list[dict]], CheckResult],
                     max_revisions: int) -> Callable[[AgentState], dict]:
-    """Return the [check] node.
-
-    Run checker(draft_text, tool_outputs). Always store asdict(result) under "check".
-    - ok                                   -> set "final" to the draft
-    - not ok and revisions < max_revisions -> add a HumanMessage with
-                                              REVISION_PROMPT.format(unsupported=...),
-                                              and add 1 to revisions (final stays None)
-    - not ok and no revisions left         -> set "final" to FALLBACK_TEXT
-    """
-    raise NotImplementedError("make_check_node: see docs/agent_outline.md, part A")
+    """The [check] node: verify every number in the draft against the tool outputs.
+    ok -> final answer; bad and revisions left -> one note back to the model; else fallback."""
+    def check(state: AgentState) -> dict:
+        draft = text_of(last_ai(state["messages"]))
+        result = checker(draft, tool_outputs_from(state["messages"]))
+        update = {"check": asdict(result)}
+        if result.ok:
+            update["final"] = draft
+        elif state.get("revisions", 0) < max_revisions:
+            update["messages"] = [HumanMessage(REVISION_PROMPT.format(
+                unsupported=", ".join(result.unsupported)))]
+            update["revisions"] = state.get("revisions", 0) + 1
+        else:
+            update["final"] = FALLBACK_TEXT
+        return update
+    return check
 
 
 def give_up(state: AgentState) -> dict:
-    """The [give_up] node: too many tool rounds. Set final to FALLBACK_TEXT."""
-    raise NotImplementedError("give_up: see docs/agent_outline.md, part A")
+    """The [give_up] node: too many tool rounds, so no answer we can stand behind."""
+    return {"final": FALLBACK_TEXT}
 
 
 def route_after_check(state: AgentState) -> str:
-    """After [check]: END when final is set, otherwise back to "model"."""
-    raise NotImplementedError("route_after_check: see docs/agent_outline.md, part A")
+    """After [check]: stop once an answer is final, otherwise let the model revise."""
+    return END if state.get("final") else "model"
 
 
 def build_graph(model, tools, *, checker=None, max_tool_rounds: int = 6,
                 max_revisions: int = 1):
-    """Wire the nodes into a StateGraph(AgentState) and return graph.compile().
-
-    checker=None means use check.check_answer (look it up here, at call time).
-
-    Nodes: "model", "tools" (ToolNode(tools)), "check", "give_up".
-    Bind the tools to the model here: model.bind_tools(tools).
-    """
-    raise NotImplementedError("build_graph: see docs/agent_outline.md, part A")
+    """Wire model -> tools -> model ... -> check -> END (or one revision, or give_up)."""
+    checker = checker or check_module.check_answer
+    g = StateGraph(AgentState)
+    g.add_node("model", make_call_model(model.bind_tools(tools)))
+    g.add_node("tools", ToolNode(tools))
+    g.add_node("check", make_check_node(checker, max_revisions))
+    g.add_node("give_up", give_up)
+    g.add_edge(START, "model")
+    g.add_conditional_edges("model", make_route_after_model(max_tool_rounds),
+                            ["tools", "check", "give_up"])
+    g.add_edge("tools", "model")
+    g.add_conditional_edges("check", route_after_check, ["model", END])
+    g.add_edge("give_up", END)
+    return g.compile()
 
 
 # ---------------------------------------------------------------- provided (plumbing)

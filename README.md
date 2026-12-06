@@ -30,6 +30,7 @@ flowchart LR
 
 | Layer | File | What it does |
 |---|---|---|
+| Address resolver | `hwagent/tools.py` (`resolve_address`) | Cleans and locates the address with the HazardWise resolver; ambiguous addresses make the agent ask |
 | Tools | `hwagent/tools.py`, `summarize.py` | Turn a HazardWise report into small JSON outputs with one rounding rule |
 | MCP server | `hwagent/mcp_server.py` | The same tools over MCP, for Claude Desktop or any MCP client |
 | Agent | `hwagent/agent.py` | LangGraph loop with a tool-round limit, the check, one revision, a fallback |
@@ -47,7 +48,9 @@ anywhere. A live run saves its report as a new fixture.
 ## Status
 
 - [x] Tools, cached and live backends, MCP server, model switch, API, Docker, CI, eval harness
-- [ ] Number check (`check.py`) and agent loop (`agent.py`), in progress; spec tests in `tests/`
+- [x] Address resolver tool (rural grid addresses, legal land descriptions, typo-tolerant
+      municipality matching), asks the user when an address is ambiguous
+- [x] Number check (`check.py`) and agent loop (`agent.py`), 57 tests
 - [ ] Fixtures for the 24 labelled validation addresses
 - [ ] Eval results for a local model and an API model
 
@@ -55,13 +58,13 @@ anywhere. A live run saves its report as a new fixture.
 
 ```bash
 pip install -e ".[dev]"
-pytest -v                                         # plumbing tests run; spec tests skip until written
+pytest -v                                         # 57 tests, no LLM needed
 
 # tools only, no model
 uvicorn hwagent.api:app --port 8000
 curl "localhost:8000/tools/assess?address=T0A%201N1"
 
-# the agent (once agent.py is written)
+# the agent
 ollama pull qwen2.5:7b-instruct
 python -m hwagent.agent "What is the flood risk at T0A 1N1?" --json
 HW_PROVIDER=anthropic ANTHROPIC_API_KEY=... python -m hwagent.agent "..."

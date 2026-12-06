@@ -1,4 +1,7 @@
-# Your part: the agent loop (A) and the number check (B)
+# Design notes: the agent loop (A) and the number check (B)
+
+> Both parts are now implemented (`hwagent/agent.py`, `hwagent/check.py`). This file was the
+> build outline; it stays as the explanation of how each part works and why each guard exists.
 
 Everything else is built: the tools, the MCP server, the model switch, the API, Docker,
 CI and the evals. Two files are left for you, `hwagent/check.py` and `hwagent/agent.py`.
