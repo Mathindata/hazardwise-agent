@@ -74,7 +74,67 @@ def list_available_addresses() -> dict:
     return {"addresses": get_backend().known_addresses()}
 
 
-ALL_TOOLS = [assess_property, get_evidence, get_event_history, list_available_addresses]
+# ---------------------------------------------------------------- address resolver
+
+_resolver = None
+
+NEXT_STEP = {
+    "located": "Location found. Call assess_property with the user's address.",
+    "ambiguous": ("Several places fit this address. Do NOT assess yet. Ask the user which "
+                  "municipality (county) or postal code it is in, then call resolve_address again "
+                  "with that added."),
+    "not_grid": "Not a rural grid address. Call assess_property with the cleaned address.",
+    "not_found": ("The address could not be placed on the survey grid. Tell the user, and ask for "
+                  "the municipality, postal code, or legal land description (e.g. NE-16-74-20-W4)."),
+}
+
+
+def set_resolver(fn) -> None:
+    """Swap the resolver function (tests use this). fn(text) -> object with .to_dict()."""
+    global _resolver
+    _resolver = fn
+
+
+def _get_resolver():
+    global _resolver
+    if _resolver is None:
+        import sys
+        from .config import Settings
+        hw = Settings().hazardwise_path
+        if hw and hw not in sys.path:
+            sys.path.insert(0, hw)
+        try:
+            from hazardwise.address.resolve import resolve
+        except Exception as exc:
+            raise RuntimeError(f"address resolver not available ({exc}); set HW_HAZARDWISE") from exc
+        _resolver = resolve
+    return _resolver
+
+
+def resolve_address(address: str) -> dict:
+    """Clean a Canadian address and locate it. Handles rural addresses like
+    '52137 Range Road 222, Strathcona County' and legal land descriptions like NE-16-74-20-W4,
+    removes mailing parts (RR, Box, Site), fixes small typos. Returns status (located /
+    ambiguous / not_grid / not_found), the cleaned address, location with radius in metres,
+    candidates, and next_step telling you what to do. Call this first for any address."""
+    if not address or not address.strip():
+        return {"error": "Empty address. Ask the user for the property's address."}
+    try:
+        r = _get_resolver()(address.strip()).to_dict()
+    except RuntimeError as exc:
+        return {"error": str(exc), "next_step": "Call assess_property with the address as given."}
+    out = {k: r.get(k) for k in ("status", "kind", "cleaned", "lat", "lon", "radius_m",
+                                 "confident", "reason", "changes", "warnings")}
+    out["candidates"] = [{k: c.get(k) for k in ("lat", "lon", "radius_m", "meridian", "range",
+                                                 "township")} for c in r.get("candidates", [])[:4]]
+    out["next_step"] = NEXT_STEP.get(r.get("status"), "")
+    if "not loaded" in (r.get("reason") or ""):     # setup problem, not the user's address
+        out["next_step"] = "Resolver data missing. Call assess_property with the cleaned address."
+    return out
+
+
+ALL_TOOLS = [resolve_address, assess_property, get_evidence, get_event_history,
+             list_available_addresses]
 
 
 def as_langchain_tools():

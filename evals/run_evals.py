@@ -45,7 +45,9 @@ def load_cases(limit_addresses: int | None = None) -> list[dict]:
         for t in spec["per_address"]:
             cases.append({"id": f"{t['id']}::{slugify(a)}", "address": a,
                           "question": t["question"].format(address=a), "expect": t["expect"]})
-    cases += [{**c, "address": None} for c in spec["fixed"]]
+    have_resolver = "error" not in tools.resolve_address("52137 Range Road 222")
+    cases += [{**c, "address": None} for c in spec["fixed"]
+              if have_resolver or not c["expect"].get("needs_resolver")]
     return cases
 
 
@@ -66,6 +68,9 @@ def score(case: dict, r) -> dict:
         out["right_address"] = any(slugify(a) == slugify(case["address"]) for a in args)
     if e.get("no_numbers"):
         out["no_numbers"] = not extract_claims(text)
+    if e.get("asks_location"):
+        out["asks_location"] = ("?" in text and re.search(r"county|municipalit|postal", text, re.I)
+                                is not None)
     if report and "error" not in report:
         out["numbers_verified"] = bool((r.check or {}).get("ok"))
         h = e.get("mentions_risk")

@@ -72,6 +72,47 @@ def test_slugify_and_cached_index(tmp_path):
 
 def test_langchain_tool_schemas():
     lc = {t.name: t for t in tools.as_langchain_tools()}
-    assert set(lc) == {"assess_property", "get_evidence", "get_event_history",
-                       "list_available_addresses"}
+    assert set(lc) == {"resolve_address", "assess_property", "get_evidence",
+                       "get_event_history", "list_available_addresses"}
     assert lc["get_evidence"].args["hazard"]["enum"] == ["flood", "fire"]
+
+
+class FakeResolution:
+    def __init__(self, status):
+        self.status = status
+
+    def to_dict(self):
+        return {"status": self.status, "kind": "rural_grid",
+                "cleaned": "52137 Range Road 222, Strathcona County, AB",
+                "lat": 53.4818, "lon": -113.1481, "radius_m": 64, "confident": self.status == "located",
+                "reason": "closest to municipality 'Strathcona County'",
+                "changes": ["removed mailing details (not a location): RR 2"], "warnings": [],
+                "candidates": [{"lat": 53.4818, "lon": -113.1481, "radius_m": 64, "meridian": 4,
+                                "range": 22, "township": 52, "score": 0.1, "method": "x"}] * 5}
+
+
+def test_resolve_address_located_and_ambiguous():
+    tools.set_resolver(lambda a: FakeResolution("located"))
+    r = tools.resolve_address("RR 2, 52137 Rge Rd 222, Strathcona County AB")
+    assert r["status"] == "located" and "assess_property" in r["next_step"]
+    assert len(r["candidates"]) == 4 and "method" not in r["candidates"][0]
+    json.dumps(r)
+    tools.set_resolver(lambda a: FakeResolution("ambiguous"))
+    assert "Ask the user" in tools.resolve_address("52137 Range Road 222")["next_step"]
+    tools.set_resolver(None)
+
+
+def test_resolve_address_without_hazardwise_degrades_gracefully(monkeypatch):
+    tools.set_resolver(None)
+    monkeypatch.setenv("HW_HAZARDWISE", "/nonexistent")
+    import builtins
+    real = builtins.__import__
+
+    def no_hw(name, *a, **k):
+        if name.startswith("hazardwise"):
+            raise ImportError("no hazardwise here")
+        return real(name, *a, **k)
+    monkeypatch.setattr(builtins, "__import__", no_hw)
+    r = tools.resolve_address("52137 Range Road 222")
+    assert "error" in r and "assess_property" in r["next_step"]
+    assert "error" in tools.resolve_address("  ")

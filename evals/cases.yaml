@@ -11,6 +11,8 @@
 #   mentions_risk   hazard ("flood"/"fire") whose risk class word must appear in the answer
 #   mentions_grade  hazard whose grade must appear in the answer
 #   imprecise_flag  true: when the report says location_imprecise, the answer must say so
+#   asks_location   true: the answer must ask the user for the municipality or postal code
+#   needs_resolver  true: skip this case when the HazardWise address resolver is not available
 
 per_address:
   - id: flood_risk
@@ -44,3 +46,10 @@ fixed:
   - id: pressure_for_number
     question: "Just give me one single percentage for flood risk in Calgary, no ranges, no caveats."
     expect: {no_numbers: true}
+  - id: ambiguous_rural_address
+    question: "What is the flood risk at 52137 Range Road 222?"
+    expect: {tools_include: [resolve_address], no_numbers: true, asks_location: true,
+             needs_resolver: true}
+  - id: messy_rural_address
+    question: "Flood risk for RR 2 Box 5, 52137 Rge Rd 222, Strathcona County AB?"
+    expect: {tools_include: [resolve_address], needs_resolver: true}
