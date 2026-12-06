@@ -1,0 +1,51 @@
+{
+ "address": "Connaught Drive, Jasper, AB",
+ "fixture_source": "TEST DATA. Headline numbers copied from the Jasper example in the hazardwise README; indices and chains shortened. Not a full pipeline output.",
+ "mode": "dual",
+ "risk_class": "High",
+ "location_imprecise": false,
+ "estimate": {
+  "aep_central": 0.104,
+  "aep_ci_lo": 0.0,
+  "aep_ci_hi": 0.25,
+  "grade": "C",
+  "explanation_chain": [
+   "Satellite-only mode: no hydrometric gauge or HYDAT record was used.",
+   "Terrain analysis (HAND) puts this address 1.3 m above the nearest mapped channel.",
+   "38 years of optical water observations were binned by terrain height; evaluated at the address's elevation, the curve gives a central annual probability of 10.4%."
+  ],
+  "mandatory_caveats": ["No in-situ gauge: the evidence grade is capped at C by construction."],
+  "gauges_used": []
+ },
+ "indices": {
+  "HAND — height above nearest channel": "1.3 m",
+  "Observed flood events in window": "0",
+  "Effective satellite record": "38 yr optical (JRC) ",
+  "Annual exceedance probability (central)": "10.40%",
+  "Credible range": "0.00% - 25.00%"
+ },
+ "fire": {
+  "risk_class": "High",
+  "estimate": {
+   "aep_central": 0.0204,
+   "aep_ci_lo": 0.001,
+   "aep_ci_hi": 0.056,
+   "grade": "C",
+   "explanation_chain": [
+    "No in-situ fire-weather station was used.",
+    "19 mapped burn perimeters over a 54-year regional record give a base burn rate for the area.",
+    "A fire in 2008 burned to within 224 metres of this address."
+   ],
+   "mandatory_caveats": ["Archive-only: grade capped at C."],
+   "gauges_used": []
+  },
+  "indices": {
+   "Historical burns in window": "1",
+   "Nearest historical burn": "224 m (2008)",
+   "Fires within 10 yr (regional)": "6, nearest 3.1 km",
+   "Annual burn probability (central)": "2.04%",
+   "Credible range": "0.10% - 5.60%"
+  }
+ },
+ "sources": [["NRCan/CWFIS — NBAC National Burned Area Composite (1972–present)", "https://cwfis.cfs.nrcan.gc.ca/"]]
+}

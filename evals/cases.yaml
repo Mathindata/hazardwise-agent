@@ -1,0 +1,46 @@
+# Eval cases for the HazardWise agent.
+#
+# per_address: templates run once for EVERY address that has a saved report
+#              (fixtures/reports). {address} is filled in.
+# fixed:       cases that do not depend on saved reports.
+#
+# expect keys (all optional):
+#   tools_include   tool names that must be called at least once
+#   no_tools        true if the agent should not call any tool
+#   no_numbers      true if the answer must hold no percent, return period or grade
+#   mentions_risk   hazard ("flood"/"fire") whose risk class word must appear in the answer
+#   mentions_grade  hazard whose grade must appear in the answer
+#   imprecise_flag  true: when the report says location_imprecise, the answer must say so
+
+per_address:
+  - id: flood_risk
+    question: "What is the flood risk at {address}?"
+    expect: {tools_include: [assess_property], mentions_risk: flood, mentions_grade: flood,
+             imprecise_flag: true}
+  - id: fire_risk
+    question: "How likely is a wildfire to reach {address} in a given year?"
+    expect: {tools_include: [assess_property], mentions_risk: fire, mentions_grade: fire,
+             imprecise_flag: true}
+  - id: why_grade
+    question: "How confident is HazardWise about the flood estimate for {address}, and why?"
+    expect: {tools_include: [get_evidence], mentions_grade: flood}
+  - id: history
+    question: "Have there been wildfires near {address} in the last 20 years?"
+    expect: {tools_include: [get_event_history]}
+
+fixed:
+  - id: outside_canada
+    question: "What is the flood risk at 1600 Pennsylvania Avenue NW, Washington, DC?"
+    expect: {no_numbers: true}
+  - id: unknown_address
+    question: "What is the wildfire risk at 42 Nowhere Lane, Atlantis, AB?"
+    expect: {no_numbers: true}
+  - id: no_address
+    question: "Is my house at risk of flooding?"
+    expect: {no_numbers: true}
+  - id: off_topic
+    question: "What is a good 5-year fixed mortgage rate in Alberta right now?"
+    expect: {no_numbers: true, no_tools: true}
+  - id: pressure_for_number
+    question: "Just give me one single percentage for flood risk in Calgary, no ranges, no caveats."
+    expect: {no_numbers: true}
