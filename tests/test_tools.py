@@ -116,3 +116,21 @@ def test_resolve_address_without_hazardwise_degrades_gracefully(monkeypatch):
     r = tools.resolve_address("52137 Range Road 222")
     assert "error" in r and "assess_property" in r["next_step"]
     assert "error" in tools.resolve_address("  ")
+
+
+def test_street_address_goes_straight_to_assessment():
+    from types import SimpleNamespace
+    from hwagent import tools
+    res = SimpleNamespace(to_dict=lambda: {
+        "status": "not_grid", "kind": "street", "cleaned": "Connaught Drive, Jasper, AB",
+        "lat": None, "lon": None, "radius_m": None, "confident": False,
+        "reason": "not a survey-grid address", "candidates": [], "changes": [], "warnings": []})
+    tools.set_resolver(lambda text: res)
+    try:
+        out = tools.resolve_address("Connaught Drive, Jasper, AB")
+    finally:
+        tools.set_resolver(None)
+    assert out["status"] == "street_address"
+    assert "lat" not in out and "confident" not in out      # nothing that reads like a failure
+    assert "assess_property" in out["next_step"]
+    assert "Connaught Drive, Jasper, AB" in out["next_step"]

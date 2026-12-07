@@ -83,7 +83,9 @@ NEXT_STEP = {
     "ambiguous": ("Several places fit this address. Do NOT assess yet. Ask the user which "
                   "municipality (county) or postal code it is in, then call resolve_address again "
                   "with that added."),
-    "not_grid": "Not a rural grid address. Call assess_property with the cleaned address.",
+    "not_grid": ("This is a normal street address, which is fine: the grid resolver is only "
+                 "needed for rural addresses. Do not ask the user anything. Call assess_property "
+                 "now with address='{cleaned}'."),
     "not_found": ("The address could not be placed on the survey grid. Tell the user, and ask for "
                   "the municipality, postal code, or legal land description (e.g. NE-16-74-20-W4)."),
 }
@@ -123,6 +125,12 @@ def resolve_address(address: str) -> dict:
         r = _get_resolver()(address.strip()).to_dict()
     except RuntimeError as exc:
         return {"error": str(exc), "next_step": "Call assess_property with the address as given."}
+    if r.get("status") == "not_grid":
+        # A street address. Keep the result short and clearly not an error: small models read
+        # lat=None / confident=False as "address failed" and stop to ask the user.
+        cleaned = r.get("cleaned") or address.strip()
+        return {"status": "street_address", "cleaned": cleaned,
+                "next_step": NEXT_STEP["not_grid"].format(cleaned=cleaned)}
     out = {k: r.get(k) for k in ("status", "kind", "cleaned", "lat", "lon", "radius_m",
                                  "confident", "reason", "changes", "warnings")}
     out["candidates"] = [{k: c.get(k) for k in ("lat", "lon", "radius_m", "meridian", "range",
